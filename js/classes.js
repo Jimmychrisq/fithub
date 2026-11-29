@@ -323,7 +323,7 @@ async function deleteClass(classId) {
     await loadClasses();
 }
 
-// 5. 预约课程 -> 写入 `bookings` 表
+// 5. 预约课程
 async function bookClass(classId) {
     if (typeof currentUser === 'undefined' || !currentUser) {
         return alert('Please login first to book a class!');
@@ -344,25 +344,41 @@ async function bookClass(classId) {
         class_id: cls.id,
         class_title: cls.title || cls.name || 'Fitness Class',
         coach: cls.coach || 'Coach',
-        schedule: cls.schedule || cls.time || 'Flexible',
+        schedule: cls.schedule || 'Flexible',
         status: 'Confirmed'
     };
 
+    // 1. 插入预约记录
     const { error } = await supabaseClient.from('bookings').insert([payload]);
 
     if (error) {
         return alert('Booking failed: ' + error.message);
     }
 
+    // 2. 核心修复：手动把对应课程的 enrolled + 1
+    if (cls.id && !String(cls.id).startsWith('fallback-')) {
+        await supabaseClient
+            .from('classes')
+            .update({ enrolled: (Number(cls.enrolled) || 0) + 1 })
+            .eq('id', cls.id);
+    }
+
     alert(`Booked "${payload.class_title}" successfully!`);
-    await loadBookings();
-    renderClasses();
+    await loadClasses(); // 重新加载所有数据并刷新页面
 }
 
-// 6. 取消预约 -> 从 `bookings` 表删除
+// 6. 取消预约
 async function cancelBooking(bookingId) {
     if (!bookingId || typeof supabaseClient === 'undefined') return;
 
+    // 1. 先查出这条预约对应的 class_id，为了等下扣减人数
+    const { data: bookingData } = await supabaseClient
+        .from('bookings')
+        .select('class_id')
+        .eq('id', bookingId)
+        .maybeSingle();
+
+    // 2. 删除预约记录
     const { error } = await supabaseClient
         .from('bookings')
         .delete()
@@ -372,10 +388,29 @@ async function cancelBooking(bookingId) {
         return alert('Cancel failed: ' + error.message);
     }
 
-    await loadBookings();
-    renderClasses();
-}
+    // 3. 核心修复：手动把对应课程的 enrolled - 1
+    if (bookingData?.class_id) {
+        // 查出当前这门课的人数
+        const { data: classData } = await supabaseClient
+            .from('classes')
+            .select('enrolled')
+            .eq('id', bookingData.class_id)
+            .maybeSingle();
+        
+        // 只要人数大于 0，就减 1
+        if (classData && classData.enrolled > 0) {
+            await supabaseClient
+                .from('classes')
+                .update({ enrolled: classData.enrolled - 1 })
+                .eq('id', bookingData.class_id);
+        }
+    }
 
+    alert('Booking cancelled successfully!');
+    
+    // 4. 重新加载所有数据并刷新页面
+    await loadClasses(); 
+}
 // 7. 渲染“我的预约”（#bookings-list）
 function renderBookings() {
     const bookingsEl = document.getElementById('bookings-list');

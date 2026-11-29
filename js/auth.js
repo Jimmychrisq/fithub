@@ -88,11 +88,22 @@ async function handleSignUp() {
     const phone = document.getElementById('join-phone')?.value.trim();
     const password = document.getElementById('join-password')?.value;
     const agreed = document.getElementById('join-agree-terms')?.checked;
-
+    
+    // 1. 校验 Alias 长度与格式，防止XXS
+    if (alias.length > 20) return alert('Alias too long.');
+    if (/[<>]/.test(alias)) {
+        return alert('Alias cannot contain HTML tags (< or >).');
+    }
+    // 2. 校验 Email 格式
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) return alert('Please enter a valid email address.');
+    // 3. 校验 Phone 格式
+    const phoneRegex = /^\+?[0-9\s-]{10,15}$/;
+    if (phone && !phoneRegex.test(phone)) return alert('Please enter a valid phone number (10-15 digits).'); 
+    //4. basic verify
     if (!agreed) {
         return alert('Please read and agree to the Terms of Service & Privacy Policy first.');
     }
-
     if (!alias || !email || !password) {
         return alert('Please fill in Alias, Email, and Password.');
     }
